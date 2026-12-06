@@ -1,0 +1,82 @@
+name: Aggiorna catasto
+
+# Ogni mese il giorno 5 (l'Agenzia aggiorna la cartografia ogni sei mesi): controlla quali ZIP regionali
+# sono cambiati ed elabora solo quelli, una regione per job.
+on:
+  schedule:
+    - cron: "17 2 5 * *"
+  workflow_dispatch:
+    inputs:
+      regioni:
+        description: "Regioni da elaborare (separate da spazio, es. SARDEGNA VALLE-AOSTA). Vuoto = quelle cambiate"
+        required: false
+        default: ""
+      forza:
+        description: "Rielabora anche se lo ZIP non è cambiato"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: catasto
+  cancel-in-progress: false
+
+jobs:
+  controlla:
+    runs-on: ubuntu-latest
+    outputs:
+      regioni: ${{ steps.c.outputs.regioni }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: c
+        env:
+          SOLO_REGIONI: ${{ github.event.inputs.regioni }}
+          FORZA: ${{ github.event.inputs.forza == 'true' && '1' || '' }}
+        run: echo "regioni=$(python3 catasto.py controlla)" >> "$GITHUB_OUTPUT"
+
+  elabora:
+    needs: controlla
+    if: needs.controlla.outputs.regioni != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        regione: ${{ fromJSON(needs.controlla.outputs.regioni) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Libera spazio sul disco
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+
+      - name: Installa GDAL e tippecanoe
+        run: sudo apt-get update && sudo apt-get install -y gdal-bin tippecanoe python3-shapely
+
+      - name: Elabora ${{ matrix.regione }}
+        run: python3 catasto.py elabora ${{ matrix.regione }}
+
+      - name: Pubblica le tessere nella release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="catasto-${{ matrix.regione }}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Catasto ${{ matrix.regione }}" \
+            --notes "Fogli e particelle catastali della regione (Agenzia delle Entrate, CC-BY 4.0): PMTiles per MapLibre e indice delle particelle. Aggiornato da Actions."
+          gh release upload "$TAG" lavoro/out/*.pmtiles lavoro/out/indice_particelle_*.csv.gz --clobber
+
+      - name: Salva fogli e stato
+        run: |
+          mkdir -p dati/fogli
+          mv lavoro/out/fogli_*.geojson.gz dati/fogli/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dati
+          git commit -m "Catasto ${{ matrix.regione }}: aggiornamento $(date -u +%Y-%m-%d)" || exit 0
+          for i in 1 2 3 4 5; do
+            git pull --rebase origin "${GITHUB_REF_NAME}" && git push && exit 0
+            sleep $((RANDOM % 20 + 10))
+          done
+          exit 1
