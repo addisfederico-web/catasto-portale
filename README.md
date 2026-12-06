@@ -1,4 +1,4 @@
-# catasto-portale-immobiliare
+# catasto-portale
 
 Cartografia catastale italiana dell'Agenzia delle Entrate (download massivo, aggiornamento semestrale, licenza CC-BY 4.0): **fogli di mappa** e **particelle** con il riferimento catastale nazionale, pronti per le mappe vettoriali (MapLibre).
 
