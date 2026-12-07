@@ -1,7 +1,8 @@
 name: Aggiorna catasto
 
-# Ogni mese il giorno 5 (l'Agenzia aggiorna la cartografia ogni sei mesi): controlla quali ZIP regionali
-# sono cambiati ed elabora solo quelli, una regione per job.
+# Ogni mese il giorno 5 (Agenzia delle Entrate e province autonome aggiornano la cartografia ogni sei mesi):
+# controlla quali fonti sono cambiate (o elaborate con una versione precedente dello script) ed elabora solo
+# quelle regioni, una per job.
 on:
   schedule:
     - cron: "17 2 5 * *"
@@ -52,8 +53,10 @@ jobs:
       - name: Libera spazio sul disco
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
 
-      - name: Installa GDAL e tippecanoe
-        run: sudo apt-get update && sudo apt-get install -y gdal-bin tippecanoe python3-shapely
+      - name: Installa GDAL, tippecanoe e librerie Python
+        run: |
+          sudo apt-get update && sudo apt-get install -y gdal-bin tippecanoe
+          python3 -m pip install --break-system-packages -r requirements.txt
 
       - name: Elabora ${{ matrix.regione }}
         run: python3 catasto.py elabora ${{ matrix.regione }}
@@ -63,8 +66,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="catasto-${{ matrix.regione }}"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Catasto ${{ matrix.regione }}" \
-            --notes "Fogli e particelle catastali della regione (Agenzia delle Entrate, CC-BY 4.0): PMTiles per MapLibre e indice delle particelle. Aggiornato da Actions."
+          case "${{ matrix.regione }}" in
+            TRENTO|BOLZANO) FONTE="Provincia autonoma di ${{ matrix.regione == 'TRENTO' && 'Trento' || 'Bolzano' }}, catasto geometrico tavolare, CC-BY 4.0" ;;
+            *) FONTE="Agenzia delle Entrate, CC-BY 4.0" ;;
+          esac
+          NOTE="Fogli e particelle catastali ($FONTE), con il tipo di particella (edificata, parziale, terreno; sagome degli edifici Overture Maps, ODbL): PMTiles per MapLibre e indice delle particelle. Aggiornato da Actions."
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Catasto ${{ matrix.regione }}" --notes "$NOTE"
+          gh release edit "$TAG" --notes "$NOTE"
           gh release upload "$TAG" lavoro/out/*.pmtiles lavoro/out/indice_particelle_*.csv.gz --clobber
 
       - name: Salva fogli e stato
