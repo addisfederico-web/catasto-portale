@@ -4,22 +4,22 @@ jobs:
   esplora:
     runs-on: ubuntu-latest
     steps:
-      - name: OPENkat API
+      - name: OPENkat file
         continue-on-error: true
         run: |
           A=https://catastotn.tndigit.it/api/v1/public/geom
-          for p in TN BZ; do
-            for e in "filelistbyprovince/$p?lang=it" "forniturebyprovince/$p?lang=it" "uffbyprovince?lang=it&prov=$p"; do
-              echo "== $e"; curl -sS -m 60 "$A/$e" | head -c 2500; echo
-            done
-          done
-          curl -sS -m 30 https://catastotn.tndigit.it/json/configuration.json | head -c 600; echo
-          curl -sS -m 60 "$A/forniturebycc?lang=it&prov=TN&start=0&offset=3" | head -c 1500; echo
-      - name: Link intera provincia
+          curl -sSI -m 60 https://catastotn.tndigit.it/export_semestrale_VL_SGC/2039_catasto_shp.zip | grep -iE '^(HTTP|content-length|last-modified|etag)'
+          for u in 201 112; do echo "== $u"; curl -sS -m 60 "$A/filelinkbyuff/$u" | head -c 800; echo; done
+          B=https://sa001rg007s01ep.blob.core.windows.net/apb-land-register-land-and-building-cadastre
+          curl -sS -m 60 "$B?restype=container&comp=list&prefix=semestral_download/shp/" | grep -oE '<(Name|Content-Length|Last-Modified)>[^<]+' | head -60
+          curl -sSI -m 60 "$B/semestral_download/shp/CC_Non_Ufficiali_shp.zip" | grep -iE '^(HTTP|content-length|last-modified)'
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gdal-bin >/dev/null
+      - name: Scarica TN e guarda dentro
         continue-on-error: true
         run: |
-          A=https://catastotn.tndigit.it/api/v1/public/geom
-          for p in TN BZ; do
-            curl -sS -m 60 "$A/filelistbyprovince/$p?lang=it" > l.json
-            for u in $(grep -oE 'https?://[^"]+' l.json | sort -u); do echo "$p $u"; curl -sSI -m 60 "$u" | grep -iE '^(HTTP|content-length|last-modified|content-type)'; done
-          done
+          curl -sS -m 1800 -o tn.zip https://catastotn.tndigit.it/export_semestrale_VL_SGC/2039_catasto_shp.zip; ls -la tn.zip
+          unzip -l tn.zip | head -40; unzip -l tn.zip | tail -3
+          mkdir x && cd x && unzip -q ../tn.zip && find . -name '*.zip' | head -3
+          f=$(find . -name '*.zip' | head -1); [ -n "$f" ] && unzip -q -o "$f" -d sub && find sub | head -30
+          p=$(find . -name '*parcel_poly.shp' | head -1); echo "$p"; ogrinfo -so "$p" "$(basename "$p" .shp)" | tail -25
+          ogrinfo -q "$p" -sql "SELECT * FROM \"$(basename "$p" .shp)\" LIMIT 3" | head -60
