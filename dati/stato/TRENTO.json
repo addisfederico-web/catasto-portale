@@ -3,7 +3,7 @@
  "data_rilascio": "Thu, 02 Jul 2026 06:55:05 GMT",
  "comuni": 446,
  "particelle": 1389937,
- "versione": 2,
+ "versione": 3,
  "elaborato": "2026-12-07",
  "verifica_copertura": {
   "T": {
@@ -16,7 +16,7 @@
     "75": 0.0,
     "90": 0.005
    },
-   "quota_edificata_con_soglia": 0.013,
+   "quota_edificata_con_soglia": 0.026,
    "quota_con_edifici": 0.117
   },
   "E": {
@@ -29,7 +29,7 @@
     "75": 0.642,
     "90": 0.882
    },
-   "quota_edificata_con_soglia": 0.56,
+   "quota_edificata_con_soglia": 0.739,
    "quota_con_edifici": 0.826
   }
  }
