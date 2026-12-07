@@ -1,0 +1,36 @@
+{
+ "dimensione": 345610579,
+ "data_rilascio": "Mon, 06 Jul 2026 12:51:58 GMT",
+ "comuni": 246,
+ "particelle": 665420,
+ "versione": 3,
+ "elaborato": "2026-12-07",
+ "verifica_copertura": {
+  "E": {
+   "n": 156590,
+   "quantili_copertura": {
+    "5": 0.0,
+    "10": 0.0,
+    "25": 0.227,
+    "50": 0.411,
+    "75": 0.712,
+    "90": 0.946
+   },
+   "quota_edificata_con_soglia": 0.819,
+   "quota_con_edifici": 0.875
+  },
+  "T": {
+   "n": 508830,
+   "quantili_copertura": {
+    "5": 0.0,
+    "10": 0.0,
+    "25": 0.0,
+    "50": 0.0,
+    "75": 0.0,
+    "90": 0.005
+   },
+   "quota_edificata_con_soglia": 0.015,
+   "quota_con_edifici": 0.15
+  }
+ }
+}
