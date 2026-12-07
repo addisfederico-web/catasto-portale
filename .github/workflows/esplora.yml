@@ -4,23 +4,13 @@ jobs:
   esplora:
     runs-on: ubuntu-latest
     steps:
-      - name: Bolzano SHP
-        continue-on-error: true
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gdal-bin >/dev/null
+      - name: Bolzano struttura
         run: |
-          A=https://catastotn.tndigit.it/api/v1/public/geom
-          for u in 201 202 203 204 205 206 207 208 209 210; do curl -sS -m 60 "$A/filelinkbyuff/$u" | grep -oE '"FILE_SHP_LINK":"[^"]+"'; done
-          curl -sS -m 60 "$A/comcatbyuff?lang=it&prov=BZ&uff=201" | head -c 600; echo
-          curl -sS -m 60 "$A/forniturebycc?lang=it&prov=BZ&uff=201&start=0&offset=2" | head -c 1200; echo
-          B=https://sa001rg007s01ep.blob.core.windows.net/apb-land-register-land-and-building-cadastre
-          for h in https://catastotn.tndigit.it https://catasto-librofondiario.provincia.bz.it https://geoservices5.civis.bz.it "$B" "$B/semestral_download"; do
-            for p in /export_semestrale_VL_PUBB/shp/dc_bz/bozen_bolzano_shp.zip /shp/dc_bz/bozen_bolzano_shp.zip /shp/bozen_bolzano_shp.zip; do
-              echo "$h$p $(curl -sSI -m 30 "$h$p" | grep -iE '^(HTTP|content-length)' | tr -d '\r' | tr '\n' ' ')"
-            done
-          done
-          curl -sS -m 60 "$B?restype=container&comp=list" | head -c 1500; echo
-      - name: WFS paginato
-        continue-on-error: true
-        run: |
-          W="https://geoservices5.civis.bz.it/geoserver/p_bz-Cadastre/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=p_bz-Cadastre:ParcelsAggregate&outputFormat=application/json&sortBy=PART_ID"
-          for s in 0 10000 20000; do curl -sS --http1.1 -m 300 "$W&count=10000&startIndex=$s" -o p.json -w "%{http_code} %{size_download} %{time_total}\n"; sleep 2; done
-          python3 -c 'import json; d=json.load(open("p.json")); print(len(d["features"]), d.get("totalFeatures"), d.get("numberMatched"))'
+          B=https://sa001rg007s01ep.blob.core.windows.net/apb-land-register-land-and-building-cadastre/semestral_download/shp
+          curl -sS -o a.zip $B/dc_eg/neumarkt_egna_shp.zip; unzip -l a.zip | head -20
+          mkdir x; cd x; unzip -q ../a.zip; find . | head -40
+          for z in $(find . -name '*.zip' | head -1); do unzip -l "$z" | head -30; unzip -q "$z" -d sub; done
+          find . -name '*.shp' | head -20
+          p=$(find . -iname '*parcel*poly*.shp' | head -1); echo "== $p"; [ -n "$p" ] && ogrinfo -so "$p" "$(basename "$p" .shp)" | tail -12
+          cd ..; curl -sS -o n.zip $B/CC_Non_Ufficiali_shp.zip; unzip -l n.zip | head -20
