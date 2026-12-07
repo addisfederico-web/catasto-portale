@@ -28,7 +28,8 @@ Riferimento (rif):
     particella edificiale .77; TN244_278/1 = comune catastale 244, particella fondiaria 278/1.
 
 Tipo di particella:
-  Trento e Bolzano: dal catasto (particella edificiale = edificata, particella fondiaria = terreno).
+  Trento e Bolzano: dal catasto (particella edificiale = edificata, particella fondiaria = terreno). A Bolzano lo
+    scarico non ha il file delle particelle uniche: si uniscono le parti di ogni particella (principale e pertinenze).
   Resto d'Italia: dalla copertura degli edifici (quota della particella coperta da sagome di edifici):
     edificata  copertura >= SOGLIA_EDIFICATA
     parziale   copertura minore, ma almeno MIN_PARZIALE_MQ m² di edifici sulla particella
@@ -65,11 +66,12 @@ OPENKAT_API = "https://catastotn.tndigit.it/api/v1/public/geom"
 BLOB_BZ = ("https://sa001rg007s01ep.blob.core.windows.net/apb-land-register-land-and-building-cadastre/"
            "semestral_download/")
 ISTAT_COMUNI = "https://www.istat.it/storage/codici-unita-amministrative/Elenco-comuni-italiani.csv"
+ISTAT_CONFINI = "https://www.istat.it/storage/cartografia/confini_amministrativi/generalizzati/{a}/Limiti0101{a}_g.zip"
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 LAVORO = Path("lavoro")
 STATO = Path("dati") / "stato"
 
-SOGLIA_EDIFICATA = 0.30
+SOGLIA_EDIFICATA = 0.15  # tarata sul catasto di Trento: ~74% delle edificiali riconosciute, ~86% di precisione
 MIN_PARZIALE_MQ = 15.0
 K = 111320.0  # metri per grado di latitudine
 
@@ -160,9 +162,9 @@ def estrai_zip_annidati(z: Path, dest: Path) -> None:
         coda += list(d.rglob("*.zip"))
 
 
-def ogr_append(src: Path, dest: Path, sql: str) -> None:
+def ogr_append(src: Path, dest: Path, sql: str, sqlite: bool = False) -> None:
     cmd = ["ogr2ogr", "-f", "GeoJSONSeq", "-append", "-t_srs", "EPSG:4326", "-lco", "RS=NO",
-           "-lco", "COORDINATE_PRECISION=7", "-sql", sql]
+           "-lco", "COORDINATE_PRECISION=7", "-sql", sql] + (["-dialect", "SQLite"] if sqlite else [])
     if src.suffix.lower() == ".shp" and not src.with_suffix(".prj").exists():
         cmd += ["-s_srs", "EPSG:25832"]  # catasto tavolare: UTM 32N ETRF2000
     r = subprocess.run(cmd + [str(dest), str(src)], check=False, capture_output=True, text=True)
@@ -182,6 +184,40 @@ def belfiore_da_istat() -> dict[str, str]:
     m = {r[i_ist].strip(): r[i_bel].strip() for r in righe[1:] if len(r) > max(i_ist, i_bel)}
     print(f"comuni ISTAT: {len(m)}", flush=True)
     return m
+
+
+def comuni_da_confini(punti: dict, belfiore: dict[str, str]) -> dict:
+    """Comune catastale con codice ISTAT non più in vigore (comuni fusi): comune attuale dal confine ISTAT che
+    contiene un punto della sua prima particella. punti: chiave -> shapely Point (WGS84)."""
+    import shapely
+    from datetime import date as d_
+    z = LAVORO / "confini.zip"
+    for a in range(d_.today().year + 1, d_.today().year - 4, -1):
+        curl("-f", ISTAT_CONFINI.format(a=a), out=str(z))
+        if z.exists() and z.stat().st_size > 1_000_000 and zipfile.is_zipfile(z):
+            break
+    else:
+        raise RuntimeError("confini ISTAT non trovati")
+    d = LAVORO / "confini"
+    with zipfile.ZipFile(z) as zz:
+        zz.extractall(d)
+    shp = next(p for p in d.rglob("Com*.shp"))
+    gj = LAVORO / "comuni.geojson"
+    subprocess.run(["ogr2ogr", "-f", "GeoJSON", "-t_srs", "EPSG:4326", str(gj), str(shp)], check=True)
+    fc = json.loads(gj.read_text(encoding="utf-8"))
+    codici = [f["properties"]["PRO_COM_T"] for f in fc["features"]]
+    geoms = shapely.from_geojson([json.dumps(f["geometry"]) for f in fc["features"]])
+    albero = shapely.STRtree(geoms)
+    ris = {}
+    for k, pt in punti.items():
+        hit = albero.query(pt, predicate="intersects")
+        ist = codici[hit[0]] if len(hit) else ""
+        ris[k] = belfiore.get(ist, ist)
+    shutil.rmtree(d, ignore_errors=True)
+    z.unlink(missing_ok=True)
+    gj.unlink(missing_ok=True)
+    print(f"comuni catastali con codice ISTAT non più in vigore: {ris}", flush=True)
+    return ris
 
 
 # ---------------------------------------------------------------- edifici e tipo di particella
@@ -308,11 +344,10 @@ def norm_ade(p: dict) -> dict:
             "sviluppo": m.group(4) if m else ""}
 
 
-def norm_tavolare(sigla: str, belfiore: dict[str, str]):
+def norm_tavolare(sigla: str, ccat_comune: dict[int, str]):
     def f(p: dict) -> dict:
-        ist = f"{int(p['istat']):06d}" if p.get("istat") is not None else ""
         tipo = (p.get("tipo_catasto") or "").strip().upper()
-        return {"rif": f"{sigla}{int(p['ccat']):03d}_{p['particella']}", "comune": belfiore.get(ist, ist),
+        return {"rif": f"{sigla}{int(p['ccat']):03d}_{p['particella']}", "comune": ccat_comune.get(int(p["ccat"]), ""),
                 "particella": p["particella"], "tipo": "edificata" if tipo == "E" else "terreno",
                 "tipo_catasto": tipo, "superficie_mq": p.get("area")}
     return f
@@ -337,9 +372,12 @@ def scarica(regione: str, est: Path) -> int:
         print(f"scaricato {zipf} {zipf.stat().st_size / 1e6:.0f} MB", flush=True)
         estrai_zip_annidati(zipf, est)
         zipf.unlink()
-    comuni = 0
+    comuni, visti = 0, set()
     for src in sorted(list(est.rglob("*.gml")) + list(est.rglob("*.shp"))):
         n = src.name.lower()
+        if n in visti:  # stesso comune catastale in due ZIP (es. Bolzano: ufficio e comuni non ufficiali)
+            continue
+        visti.add(n)
         if n.endswith("_map.gml"):
             sql, dest = ("SELECT NATIONALCADASTRALZONINGREFERENCE AS rif, LABEL AS foglio, ADMINISTRATIVEUNIT AS comune "
                          "FROM CadastralZoning"), seq_fogli
@@ -351,6 +389,18 @@ def scarica(regione: str, est: Path) -> int:
             sql, dest = (f'SELECT PU_CODE AS particella, PU_CCAT AS ccat, PU_ISTAT AS istat, PU_TYPE AS tipo_catasto, '
                          f'PU_AREA AS area FROM "{src.stem}"'), seq_part
             comuni += 1
+        elif n.endswith("_vl_parcel_poly.shp") and not src.with_name(
+                src.name[:-len("_vl_parcel_poly.shp")] + "_vl_uniqueparcel_poly.shp").exists():
+            # Bolzano: senza file delle particelle uniche, si uniscono le parti (principale e pertinenze) di ogni
+            # particella; le particelle edificiali hanno il numero che inizia con il punto
+            sql, dest = (f'SELECT ST_Union(geometry) AS geometry, PT_CODE AS particella, PT_CCAT AS ccat, '
+                         f"CASE WHEN PT_CODE LIKE '.%' THEN 'E' ELSE 'T' END AS tipo_catasto "
+                         f'FROM "{src.stem}" GROUP BY PT_CCAT, PT_CODE'), seq_part
+            comuni += 1
+            ogr_append(src, dest, sql, sqlite=True)
+            continue
+        elif n.endswith("_vl_boundary.shp"):
+            sql, dest = f'SELECT BD_CCAT AS ccat, BD_ISTAT AS istat FROM "{src.stem}"', LAVORO / "comuni_catastali.geojsonseq"
         elif n.endswith("_grid.shp"):
             sql, dest = f'SELECT FM_NUMFOG AS foglio, FM_CCAT AS ccat FROM "{src.stem}"', seq_fogli
         else:
@@ -391,21 +441,40 @@ def elabora(regione: str) -> None:
     out.mkdir(parents=True, exist_ok=True)
     seq_fogli, seq_part, seq_tess = (LAVORO / "fogli.geojsonseq", LAVORO / "particelle.geojsonseq",
                                      LAVORO / "particelle_t.geojsonseq")
-    for f in (seq_fogli, seq_part, seq_tess):
+    for f in (seq_fogli, seq_part, seq_tess, LAVORO / "comuni_catastali.geojsonseq"):
         f.unlink(missing_ok=True)
     comuni = scarica(regione, est)
 
     sigla = PROVINCE_TAVOLARI.get(regione)
     ccat_comune: dict[int, str] = {}
     if sigla:
+        # comune catastale -> comune amministrativo (codice catastale Belfiore), per particelle e fogli
         belfiore = belfiore_da_istat()
-        normalizza = norm_tavolare(sigla, belfiore)
-        with seq_part.open(encoding="utf-8") as f:  # comune catastale -> comune amministrativo (per i fogli)
-            for linea in f:
+        istat_cc = {}  # dai confini dei comuni catastali (Bolzano: le particelle non hanno il codice ISTAT)
+        cc = LAVORO / "comuni_catastali.geojsonseq"
+        if cc.exists():
+            for linea in cc.open(encoding="utf-8"):
                 p = json.loads(linea)["properties"]
                 if p.get("istat") is not None:
-                    ist = f"{int(p['istat']):06d}"
-                    ccat_comune.setdefault(int(p["ccat"]), belfiore.get(ist, ist))
+                    istat_cc.setdefault(int(p["ccat"]), int(p["istat"]))
+            cc.unlink()
+        punti = {}
+        with seq_part.open(encoding="utf-8") as f:
+            for linea in f:
+                o = json.loads(linea)
+                p = o["properties"]
+                c = int(p["ccat"])
+                if c in ccat_comune or c in punti:
+                    continue
+                ist = p.get("istat") if p.get("istat") is not None else istat_cc.get(c)
+                ist = f"{int(ist):06d}" if ist is not None else ""
+                if ist in belfiore:
+                    ccat_comune[c] = belfiore[ist]
+                else:
+                    punti[c] = shapely.point_on_surface(shapely.from_geojson(json.dumps(o["geometry"])))
+        if punti:
+            ccat_comune.update(comuni_da_confini(punti, belfiore))
+        normalizza = norm_tavolare(sigla, ccat_comune)
     else:
         normalizza = norm_ade
     seq_fogli_t = scrivi_fogli(regione, seq_fogli, out, sigla, ccat_comune)
