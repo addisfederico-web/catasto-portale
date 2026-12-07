@@ -57,7 +57,7 @@ REGIONI_ADE = ["ABRUZZO", "BASILICATA", "CALABRIA", "CAMPANIA", "EMILIA-ROMAGNA"
                "UMBRIA", "VALLE-AOSTA", "VENETO"]
 PROVINCE_TAVOLARI = {"TRENTO": "TN", "BOLZANO": "BZ"}  # Trentino-Alto Adige: catasto tavolare delle province
 REGIONI = REGIONI_ADE + list(PROVINCE_TAVOLARI)
-VERSIONE = 2  # aumentare quando cambia l'elaborazione: le regioni elaborate con una versione precedente si rifanno
+VERSIONE = 3  # aumentare quando cambia l'elaborazione: le regioni elaborate con una versione precedente si rifanno
 
 SRC = "https://wfs.cartografia.agenziaentrate.gov.it/inspire/wfs/GetDataset.php?dataset="
 PORTALE = "https://www.agenziaentrate.gov.it/portale/"
