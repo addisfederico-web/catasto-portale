@@ -4,34 +4,14 @@ jobs:
   esplora:
     runs-on: ubuntu-latest
     steps:
-      - name: Trento OPENkat
+      - name: OPENkat JS
         continue-on-error: true
         run: |
-          B=https://catastotn.tndigit.it
-          U=$B/scarico-catasto-geometrico/it/
-          curl -sSL -m 60 "${U}index.html" -o tn.html; head -c 3000 tn.html; echo
-          for s in $(grep -oE '(src|href)="[^"]+\.js[^"]*"' tn.html | sed -E 's/.*="([^"]+)"/\1/'); do
-            case "$s" in http*) u="$s";; /*) u="$B$s";; *) u="$U$s";; esac
-            echo "== $u"; curl -sSL -m 60 "$u" -o f.js; wc -c f.js
-            grep -oE '.{0,80}(/api/|\.zip|scarico|download)[^"'"'"' ]{0,120}' f.js | sort -u | head -60
+          U=https://catastotn.tndigit.it/scarico-catasto-geometrico/it/js
+          curl -sSL -m 60 $U/loadDATA.js; echo; echo =====
+          curl -sSL -m 60 $U/formatDATA.js | grep -nE 'http|href|LINK|blob|download' | cut -c1-400
+          for h in https://catasto-librofondiario.provincia.bz.it https://catastotn.tndigit.it; do
+            for p in /api/v1/public/accntg/whereiam /scarico-catasto-geometrico/index.html; do
+              echo "== $h$p"; curl -sS -m 30 -o o.txt -w '%{http_code}\n' "$h$p"; head -c 300 o.txt; echo
+            done
           done
-          curl -sS -m 30 "$B/api/v1/public/accntg/whereiam"; echo
-      - name: Bolzano WFS
-        continue-on-error: true
-        run: |
-          W="https://geoservices5.civis.bz.it/geoserver/p_bz-Cadastre/ows?service=WFS&version=2.0.0"
-          for t in ParcelsPolygons Boundaries-CadastralMunicipalities MapSheets-1000 MapSheets-2000 ParcelsAggregate; do
-            echo "== $t"
-            curl -sS -m 300 "$W&request=GetFeature&typeNames=p_bz-Cadastre:$t&resultType=hits" | grep -oE 'number(Matched|Returned)="[^"]*"'
-            curl -sS -m 120 "$W&request=GetFeature&typeNames=p_bz-Cadastre:$t&count=4&startIndex=500000&outputFormat=application/json" \
-              | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(json.dumps(f["properties"],ensure_ascii=False)) for f in d["features"]]; print(d.get("crs"))'
-          done
-          echo "== PPOL valori distinti"
-          curl -sS -m 300 "$W&request=GetFeature&typeNames=p_bz-Cadastre:ParcelsPolygons&count=20000&outputFormat=application/json&propertyName=PPOL_CCAT_ID" -o /dev/null -w '%{size_download} %{time_total}\n'
-      - name: Overture edifici (Aosta)
-        continue-on-error: true
-        run: |
-          pip install -q overturemaps
-          time overturemaps download --bbox=7.30,45.72,7.34,45.75 -f geojsonseq --type=building -o b.geojsonseq
-          wc -l b.geojsonseq; head -c 1200 b.geojsonseq; echo
-          python3 -c 'import json,collections; c=collections.Counter(s["dataset"] for l in open("b.geojsonseq") for s in (json.loads(l)["properties"].get("sources") or [])); print(c)'
