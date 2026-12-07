@@ -1,0 +1,36 @@
+name: Esplora fonti (temporaneo)
+on: workflow_dispatch
+jobs:
+  esplora:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trento OPENkat
+        run: |
+          set -x
+          U=https://catastotn.tndigit.it/scarico-catasto-geometrico/
+          curl -sSL -m 60 "${U}index.html?lang=it" -o tn.html; head -c 4000 tn.html; echo
+          for s in $(grep -oE '(src|href)="[^"]+\.(js|json)[^"]*"' tn.html | sed -E 's/.*="([^"]+)"/\1/'); do
+            case "$s" in http*) u="$s";; /*) u="https://catastotn.tndigit.it$s";; *) u="$U$s";; esac
+            echo "== $u"; curl -sSL -m 60 "$u" -o f.js; wc -c f.js
+            grep -oE '"[^"]*(https?://|/)[^"]{3,200}"' f.js | sort -u | head -80
+            grep -oE '[a-zA-Z0-9_/.-]*(zip|download|scarico|api|comuni|distrett)[a-zA-Z0-9_/.?=-]*' f.js | sort -u | head -80
+          done
+      - name: Bolzano WFS
+        run: |
+          W="https://geoservices5.civis.bz.it/geoserver/p_bz-Cadastre/ows?service=WFS&version=2.0.0"
+          for t in ParcelsPolygons Boundaries-CadastralMunicipalities MapSheets-1000 MapSheets-2000 ParcelsAggregate; do
+            echo "== $t"
+            curl -sS -m 120 "$W&request=GetFeature&typeNames=p_bz-Cadastre:$t&resultType=hits" | head -c 600; echo
+            curl -sS -m 120 "$W&request=GetFeature&typeNames=p_bz-Cadastre:$t&count=3&outputFormat=application/json" | head -c 3000; echo
+          done
+          curl -sS -m 60 "$W&request=GetCapabilities" | grep -oE 'outputFormat|<ows:Value>[^<]+' | sort -u | head -40
+      - name: Bolzano OPENkat
+        run: |
+          for u in https://catasto-librofondiario.provincia.bz.it/it/home https://catastobz.tndigit.it/scarico-catasto-geometrico/index.html https://geokatalog.buergernetz.bz.it/; do
+            echo "== $u"; curl -sSL -m 60 -o p.html -w '%{http_code} %{url_effective}\n' "$u"; grep -oiE 'href="[^"]*(scaric|download|openkat|shp|zip)[^"]*"' p.html | sort -u | head -30
+          done
+      - name: Overture edifici (Aosta)
+        run: |
+          pip install -q overturemaps
+          time overturemaps download --bbox=7.30,45.72,7.34,45.75 -f geojsonseq --type=building -o b.geojsonseq
+          wc -l b.geojsonseq; head -c 1500 b.geojsonseq
