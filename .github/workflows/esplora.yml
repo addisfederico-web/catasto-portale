@@ -4,14 +4,22 @@ jobs:
   esplora:
     runs-on: ubuntu-latest
     steps:
-      - name: OPENkat JS
+      - name: OPENkat API
         continue-on-error: true
         run: |
-          U=https://catastotn.tndigit.it/scarico-catasto-geometrico/it/js
-          curl -sSL -m 60 $U/loadDATA.js; echo; echo =====
-          curl -sSL -m 60 $U/formatDATA.js | grep -nE 'http|href|LINK|blob|download' | cut -c1-400
-          for h in https://catasto-librofondiario.provincia.bz.it https://catastotn.tndigit.it; do
-            for p in /api/v1/public/accntg/whereiam /scarico-catasto-geometrico/index.html; do
-              echo "== $h$p"; curl -sS -m 30 -o o.txt -w '%{http_code}\n' "$h$p"; head -c 300 o.txt; echo
+          A=https://catastotn.tndigit.it/api/v1/public/geom
+          for p in TN BZ; do
+            for e in "filelistbyprovince/$p?lang=it" "forniturebyprovince/$p?lang=it" "uffbyprovince?lang=it&prov=$p"; do
+              echo "== $e"; curl -sS -m 60 "$A/$e" | head -c 2500; echo
             done
+          done
+          curl -sS -m 30 https://catastotn.tndigit.it/json/configuration.json | head -c 600; echo
+          curl -sS -m 60 "$A/forniturebycc?lang=it&prov=TN&start=0&offset=3" | head -c 1500; echo
+      - name: Link intera provincia
+        continue-on-error: true
+        run: |
+          A=https://catastotn.tndigit.it/api/v1/public/geom
+          for p in TN BZ; do
+            curl -sS -m 60 "$A/filelistbyprovince/$p?lang=it" > l.json
+            for u in $(grep -oE 'https?://[^"]+' l.json | sort -u); do echo "$p $u"; curl -sSI -m 60 "$u" | grep -iE '^(HTTP|content-length|last-modified|content-type)'; done
           done
